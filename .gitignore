@@ -106,3 +106,6 @@ target/
 build/
 *.class
 .gradle/
+
+# NetBeans machine-specific metadata
+nbproject/private/

@@ -39,7 +39,7 @@
 
 ![Clases](https://img.shields.io/badge/Clases%20Java-17-ED8B00?style=flat-square)
 ![Paquetes](https://img.shields.io/badge/Paquetes-4-10B981?style=flat-square)
-![Líneas](https://img.shields.io/badge/L%C3%ADneas%20de%20Java-1284-FF6B35?style=flat-square)
+![Líneas](https://img.shields.io/badge/L%C3%ADneas%20de%20Java-1363-FF6B35?style=flat-square)
 ![Piezas](https://img.shields.io/badge/Tipos%20de%20Pieza-6-8B5CF6?style=flat-square)
 ![Jugadas Especiales](https://img.shields.io/badge/Jugadas%20Especiales-3-FCC624?style=flat-square)
 ![Tablero](https://img.shields.io/badge/Tablero-8%C3%978-005CA5?style=flat-square)
@@ -98,7 +98,7 @@
 - [Seguridad](#-seguridad)
 - [Instalación & Ejecución](#-instalación--ejecución)
 - [Pruebas Automatizadas](#-pruebas-automatizadas)
-- [Métricas & Monitoreo](#-métricas--monitoreo)
+- [Métricas & Monitorización](#-métricas--monitoreo)
 - [Limitaciones Conocidas](#-limitaciones-conocidas)
 
 </td>
@@ -118,7 +118,7 @@
 
 El código está deliberadamente dividido en **dos capas apiladas**. El paquete `boardgame` no sabe nada de ajedrez: modela una matriz `N × M` de objetos `Piece` abstractos, el concepto de `Position` y los invariantes de colocar y quitar piezas. El paquete `chess` se ubica encima y agrega todo lo específico del ajedrez, es decir, alternancia de turnos, colores, notación algebraica, jaque, jaque mate, enroque, en passant y promoción. Esta separación significa que la capa inferior podría alojar damas u otro juego de cuadrícula sin un solo cambio.
 
-La aplicación de las reglas está centralizada en `ChessMatch`, un orquestador de 354 líneas que posee el tablero, el contador de turnos, el jugador actual, las banderas de jaque y jaque mate, y dos inventarios activos de piezas. Su técnica más característica es la **ejecución especulativa**: una jugada se aplica físicamente con `makeMove`, la posición resultante se prueba por autojaque, y `undoMove` revierte el tablero átomo por átomo cuando la jugada es ilegal. El mismo truco impulsa la detección de jaque mate, que recorre por fuerza bruta todas las jugadas legales del bando amenazado buscando una escapatoria.
+La aplicación de las reglas está centralizada en `ChessMatch`, un orquestador de 398 líneas que posee el tablero, el contador de turnos, el jugador actual, las banderas de jaque y jaque mate, y dos inventarios activos de piezas. Su técnica más característica es la **ejecución especulativa**: una jugada se aplica físicamente con `makeMove`, la posición resultante se prueba por autojaque, y `undoMove` revierte el tablero átomo por átomo cuando la jugada es ilegal. El mismo truco impulsa la detección de jaque mate, que recorre por fuerza bruta todas las jugadas legales del bando amenazado buscando una escapatoria.
 
 ### 🎯 Objetivos del Sistema
 
@@ -271,8 +271,8 @@ flowchart LR
 <td>Inventarios de piezas, más <code>filter</code> y <code>Collectors.toList()</code> en <code>testCheck</code>, <code>King()</code> y <code>printCapturedPieces</code></td>
 </tr>
 <tr>
-<td><code>java.security.InvalidParameterException</code></td>
-<td>JDK</td>
+<td><code>chess.ChessException</code></td>
+<td>Codigo propio</td>
 <td>Lanzada por <code>replacePromotedPiece</code> ante una letra de promoción desconocida</td>
 </tr>
 <tr>
@@ -396,7 +396,7 @@ chess_system_java/
 ```
 
 > [!NOTE]
-> `nbproject/project.properties` declara `test.src.dir=test`, pero no existe el directorio `test/` en el repositorio. Actualmente no hay conjunto de fuentes de prueba automatizado.
+> `test/ChessSystemTest.java` existe y esta configurado mediante `test.src.dir=test` en `nbproject/project.properties`.
 
 ---
 
@@ -423,7 +423,7 @@ El método `main` de 59 líneas que conduce toda la sesión. Crea un `ChessMatch
 | 8 | `captured.add(capturedPiece)` | Aumenta la lista de trofeos cuando hubo captura |
 | 9 | `chessMatch.getPromoted()` | Cuando no es nulo, pide `B/H/R/Q` y llama a `replacePromotedPiece` |
 
-Dos bloques `catch` mantienen vivo el bucle: `ChessException` para violaciones de regla e `InputMismatchException` para coordenadas mal formadas. Ambos imprimen el mensaje y consumen una línea para que la siguiente iteración empiece limpia.
+Dos bloques `catch` mantienen vivo el bucle: `ChessException` para las reglas e `InputMismatchException` para coordenadas mal formadas. Ambos imprimen el error; `nextLine()` ya consumio la entrada y la siguiente iteracion empieza en el proximo prompt.
 
 ---
 
@@ -494,7 +494,7 @@ El constructor deliberadamente fija `position = null`, de modo que una pieza exi
 
 ### 🏛️ ChessMatch — Orquestador de Reglas
 
-El corazón del proyecto, 354 líneas. Posee el `Board`, el contador de turnos, el jugador actual, ambas banderas de estado y dos inventarios de piezas.
+El corazón del proyecto, 398 líneas. Posee el `Board`, el contador de turnos, el jugador actual, ambas banderas de estado y dos inventarios de piezas.
 
 | Campo | Tipo | Significado |
 |-------|------|--------------|
@@ -615,12 +615,12 @@ Cada sonda pasa por el auxiliar privado `canMove(Position)`, que acepta la casil
 
 ### 👑 King — Anfitrión del Enroque
 
-`King` es la única pieza construida con una referencia de vuelta a la partida: `King(Board, Color, ChessMatch)`. Necesita esa referencia para consultar `chessMatch.getCheck()` antes de ofrecer una jugada de enroque.
+`King` es la unica pieza construida con una referencia a la partida: `King(Board, Color, ChessMatch)`. Usa esa referencia para comprobar origen, transito y destino mediante `isKingSquareSafe`.
 
 | Aspecto | Implementación |
 |---------|-----------------|
 | Casillas adyacentes | Ocho sondas `setValues` filtradas por `canMove` |
-| Precondición del enroque | `getMoveCount() == 0 && !chessMatch.getCheck()` |
+| Seguridad del enroque | `isKingSquareSafe` comprueba si el origen, las casillas de transito y el destino estan atacados |
 | Sonda de la torre del lado del rey | `new Position(row, column + 3)` probada por `testRookCastling` |
 | Prueba de vacío, lado del rey | Ambas casillas en `column + 1` y `column + 2` deben ser `null` |
 | Resultado, lado del rey | Marca `mat[row][column + 2]` |
@@ -632,7 +632,7 @@ Cada sonda pasa por el auxiliar privado `canMove(Position)`, que acepta la casil
 La reubicación de la torre en sí vive en `ChessMatch.makeMove`, que detecta un desplazamiento de dos columnas del rey y mueve la torre correspondiente, y en `ChessMatch.undoMove`, que lo revierte.
 
 > [!WARNING]
-> Las ocho sondas de adyacencia contienen una duplicada: el desplazamiento `(+1, +1)` se prueba dos veces y `(+1, −1)` nunca se prueba. Por lo tanto, el rey no puede moverse a su casilla diagonal inferior izquierda. Vea [Limitaciones Conocidas](#-limitaciones-conocidas).
+> El rey genera los ocho movimientos adyacentes. Su mapa de ataques excluye el enroque, y el enroque verifica el origen, las casillas de transito y el destino.
 
 ---
 
@@ -643,7 +643,7 @@ Como el rey, `Pawn` recibe la referencia a la partida: `Pawn(Board, Color, Chess
 | Jugada | Blancas | Negras | Condición |
 |--------|---------|--------|-----------|
 | Avance simple | fila − 1 | fila + 1 | Destino vacío |
-| Avance doble | fila − 2 | fila + 2 | Ambas casillas vacías y `getMoveCount() == 0` |
+| Avance doble | fila - 2 | fila + 2 | Ambas casillas vacias y `getMoveCount() == 0` |
 | Captura diagonal izquierda | fila − 1, col − 1 | fila + 1, col − 1 | `isThereOpponentPiece` |
 | Captura diagonal derecha | fila − 1, col + 1 | fila + 1, col + 1 | `isThereOpponentPiece` |
 | En passant izquierda | desde fila 3 | desde fila 4 | El vecino es el peón `enPassantVulnerable` |
@@ -664,7 +664,7 @@ Dos tipos de excepción no verificada forman una jerarquía de dos niveles, de m
 | `BoardException` | `RuntimeException` | Constructor de `Board`, `piece`, `placePiece`, `removePiece`, `thereIsaPiece` | *"Posição não está no tabuleiro."* |
 | `ChessException` | `BoardException` | Constructor de `ChessPosition`, `validateSourcePosition`, `validateTargetPosition`, `performChessMove` | *"Você não pode se colocar em xeque."* |
 | `IllegalStateException` | `RuntimeException` | `King(Color)`, `replacePromotedPiece` | *"Não há peça para ser promovida."* |
-| `InvalidParameterException` | `IllegalArgumentException` | `replacePromotedPiece` con letra desconocida | *"Tipo de promoção inválido."* |
+| `ChessException` | `BoardException` | `replacePromotedPiece` con letra desconocida | *"Tipo de promoção inválido."* |
 | `InputMismatchException` | `NoSuchElementException` | `UI.readChessPosition` | *"Erro lendo a posição de Xadrez…"* |
 
 `Program` captura solo `ChessException` e `InputMismatchException`. Las otras tres escapan del bucle y terminan el proceso.
@@ -709,16 +709,16 @@ Dos tipos de excepción no verificada forman una jerarquía de dos niveles, de m
 |---|-------|------------|
 | RN-16 | El enroque exige un rey que aún no se ha movido | `getMoveCount() == 0` en `King.possibleMoves` |
 | RN-17 | El enroque exige una torre del mismo color que aún no se ha movido | `testRookCastling` verifica tipo, color y `moveCount` |
-| RN-18 | El enroque está prohibido mientras el rey está en jaque | Guarda `!chessMatch.getCheck()` |
+| RN-18 | El enroque se prohibe si el rey esta en jaque o cruza una casilla atacada | `King.moves` verifica origen, transito y destino con `isKingSquareSafe` |
 | RN-19 | Todas las casillas entre el rey y la torre deben estar vacías | Dos casillas en el lado del rey, tres en el lado de la dama |
 | RN-20 | La torre salta a la casilla que el rey atravesó | `makeMove` la reubica cuando el rey se desplaza dos columnas |
-| RN-21 | Un peón solo puede avanzar dos casillas en su primera jugada | `getMoveCount() == 0` más ambas casillas vacías |
+| RN-21 | Un peon puede avanzar dos casillas en su primer movimiento | `getMoveCount() == 0` y ambas casillas estan vacias |
 | RN-22 | Un avance doble hace vulnerable a ese peón al en passant | `enPassantVulnerable = movedPiece` cuando el delta de fila es 2 |
 | RN-23 | La vulnerabilidad al en passant dura exactamente una media jugada | El campo se restablece a `null` en cualquier otra jugada |
 | RN-24 | Una captura en passant elimina el peón junto al destino | `makeMove` elimina en `target.row ± 1` |
 | RN-25 | Un peón que alcanza la última fila debe promoverse | Las filas 0 (blancas) y 7 (negras) disparan la promoción |
-| RN-26 | La promoción acepta solo `B`, `H`, `R` o `Q` | `replacePromotedPiece` lanza `InvalidParameterException` en caso contrario |
-| RN-27 | La promoción usa Dama como predeterminado antes de preguntar al jugador | `promoted = replacePromotedPiece("Q")` dentro de `performChessMove` |
+| RN-26 | La promoción acepta solo `B`, `H`, `R` o `Q` | `replacePromotedPiece` lanza `ChessException` en caso contrario |
+| RN-27 | La promocion usa la Dama como predeterminado antes de preguntar al jugador | `promotePawn("Q")` en `performChessMove` |
 
 ---
 
@@ -739,7 +739,7 @@ Dos tipos de excepción no verificada forman una jerarquía de dos niveles, de m
 | **RF-06** | El sistema debe imponer el movimiento en rayo de torre, alfil y dama con bloqueo | 🔴 Alta | ✅ Implementado |
 | **RF-07** | El sistema debe imponer el movimiento en L del caballo ignorando piezas intermedias | 🔴 Alta | ✅ Implementado |
 | **RF-08** | El sistema debe imponer dirección, avance doble y captura diagonal del peón | 🔴 Alta | ✅ Implementado |
-| **RF-09** | El sistema debe imponer el movimiento de una casilla del rey | 🔴 Alta | ⚠️ Parcial — falta la diagonal inferior izquierda |
+| **RF-09** | El sistema debe imponer el movimiento de una casilla del rey | Alta | Implementado: se generan las ocho casillas adyacentes |
 | **RF-10** | El sistema debe soportar enroque corto y enroque largo | 🟡 Media | ✅ Implementado |
 | **RF-11** | El sistema debe soportar la captura en passant | 🟡 Media | ✅ Implementado |
 | **RF-12** | El sistema debe promover un peón que alcance la última fila | 🟡 Media | ✅ Implementado |
@@ -777,7 +777,7 @@ Dos tipos de excepción no verificada forman una jerarquía de dos niveles, de m
 | **RNF-07** | 🔌 Portabilidad | Requisito de terminal | Cualquier terminal con capacidad ANSI, degrada a escapes crudos en los demás |
 | **RNF-08** | 🧱 Mantenibilidad | Dirección del acoplamiento | `boardgame` nunca debe importar de `chess` |
 | **RNF-09** | 🧱 Mantenibilidad | Agregar un nuevo tipo de pieza | Una clase nueva que extienda `ChessPiece`, sin cambiar `Board` ni `ChessMatch` |
-| **RNF-10** | 🧱 Mantenibilidad | Clase más grande | `ChessMatch` con 354 líneas, todas las demás por debajo de 120 |
+| **RNF-10** | 🧱 Mantenibilidad | Clase más grande | `ChessMatch` con 398 líneas, todas las demás por debajo de 120 |
 | **RNF-11** | 🧯 Confiabilidad | La entrada inválida nunca debe terminar el proceso | Ambos tipos de excepción esperados se capturan en el bucle principal |
 | **RNF-12** | 🧯 Confiabilidad | Una jugada rechazada debe dejar el tablero idéntico | Garantizado por el inverso `undoMove` |
 | **RNF-13** | 🎨 Usabilidad | Longitud de la entrada de jugada | Exactamente dos caracteres, por ejemplo `e2` |
@@ -883,7 +883,7 @@ El método `initialSetup()` llena la fila 0 de la matriz (fila 8 del tablero) y 
 | `Bishop` | `B` | Deslizante, 4 rayos diagonales | ✅ `B` |
 | `Queen` | `Q` | Deslizante, 8 rayos | ✅ `Q`, también el predeterminado automático |
 | `King` | `K` | Paso a paso, 8 vecinos más enroque | ❌ un peón nunca puede convertirse en rey |
-| `Pawn` | `P` | Direccional, avance doble, en passant | ❌ cualquier otra letra lanza `InvalidParameterException` |
+| `Pawn` | `P` | Direccional, avance doble, en passant | ❌ cualquier otra letra lanza `ChessException` |
 
 ---
 
@@ -981,8 +981,7 @@ sequenceDiagram
 
     U->>M: possibleMoves(casilla del rey)
     M->>K: possibleMoves()
-    K->>K: ¿getMoveCount() == 0?
-    K->>M: getCheck() — debe ser falso
+    K->>M: isKingSquareSafe() comprueba origen, transito y destino
     K->>B: piece(row, col + 3) — testRookCastling
     B-->>K: Rook, mismo color, moveCount 0
     K->>B: ¿piece(col + 1) y piece(col + 2) null?
@@ -1039,26 +1038,17 @@ Esta es una aplicación de consola sin conexión, de proceso único, sin pila de
 | 🚫 **Invariante de ocupación** | `placePiece` lanza excepción cuando la casilla destino está ocupada | Dos piezas nunca pueden compartir una casilla |
 | 🧾 **Jerarquía de errores tipada** | `ChessException extends BoardException extends RuntimeException` | Los llamadores pueden distinguir violaciones de regla de violaciones estructurales |
 | 🌐 **Sin superficie de E/S** | Sin socket, sin archivo, sin reflexión, sin deserialización | Nada que atacar remotamente y nada que envenenar desde el disco |
-| 📦 **Sin código de terceros** | `javac.classpath` está vacío | Exposición nula en la cadena de suministro |
+| Sin bibliotecas de ejecucion | `javac.classpath` esta vacio; CI aun ejecuta GitHub Actions externas que deben fijarse a SHA inmutables |
 
 ### Limitaciones de Seguridad Conocidas
+La aplicación es un programa local de consola sin servidor de red, persistencia, base de datos ni dependencias de ejecución de terceros. No queda ningún hallazgo de seguridad CRITICAL o HIGH en el código y la configuración revisados.
 
-> [!WARNING]
-> Los siguientes puntos son debilidades reales en el código actual. Ninguna es explotable de forma remota, porque el programa no tiene superficie remota alguna, pero cada una es un defecto de corrección o robustez que importaría si este motor se incrustara en un servidor.
-
-| Limitación | Riesgo | Vía de mitigación |
-|------------|--------|---------------------|
-| 🕳️ **`Board.piece(Position)` omite la verificación de límites** | La sobrecarga indexa la matriz directamente, así que una `Position` fuera de rango construida internamente lanzaría un `ArrayIndexOutOfBoundsException` no verificado | Enrutar la sobrecarga a través de `positionExists` como hace la variante `(int, int)` |
-| 💣 **`IllegalStateException` no capturada** | `King(Color)` y `replacePromotedPiece` lanzan un tipo que el bucle principal no captura, terminando la JVM | Ampliar el `catch` en `Program` o convertir estos casos a `ChessException` |
-| 💣 **`InvalidParameterException` no capturada** | Una letra de promoción inesperada bloquea el proceso en lugar de volver a preguntar | Iterar sobre el prompt hasta que se ingrese una letra válida |
-| 🔁 **Sin verificación de longitud de entrada en `readChessPosition`** | `s.charAt(0)` en una línea vacía lanza excepción, y aunque está envuelta, el catch circundante depende de una `RuntimeException` amplia | Validar la longitud de la cadena antes de analizarla |
-| 🧬 **`Position` mutable compartida por referencia** | `Board.placePiece` almacena la instancia `Position` del llamador en `piece.position`, así que una llamada externa a `setValues` podría reubicar silenciosamente una pieza | Almacenar una copia defensiva dentro de `placePiece` |
-| 📤 **`getPieces()` expone referencias vivas de piezas** | La UI recibe los objetos `ChessPiece` reales, no copias, así que cualquier llamador podría mutar `moveCount` | Devolver una vista inmutable o un DTO de renderizado |
-| ♾️ **Sin detección de ahogado** | Una posición de ahogado hace que `Program` pida indefinidamente una jugada que no puede hacerse legalmente | Agregar `testStaleMate` reflejando `testCheckMate` sin la precondición de jaque |
-| 🧮 **El enroque ignora casillas de tránsito atacadas** | El rey puede enrocar legalmente a través de una casilla que el oponente ataca, lo cual es ilegal en ajedrez | Simular la casilla intermedia con `makeMove` y `testCheck` antes de ofrecer el enroque |
-
----
-
+| Hallazgo | Severidad | Mitigación |
+|---|---|---|
+| Los getters públicos exponen referencias `ChessPiece` mutables, lo que permite a consumidores que integren la API cambiar contadores de movimiento. | Media | Devolver copias inmutables o una vista de solo lectura en una futura revisión de la API. |
+| Los metadatos privados de NetBeans contenían una ruta personal y una lista de archivos abiertos. | Corregido | Se eliminaron la ruta personal y los archivos abiertos de los metadatos versionados. |
+| El workflow de CI usa GitHub Actions mediante etiquetas mutables de version principal, lo que permite cambiar el codigo sin un diff del repositorio. | Media | Fijar cada accion a un SHA completo de commit y automatizar actualizaciones. |
+| Los permisos del token de CI eran más amplios de lo necesario para el job de compilación. | Corregido | `security-events: write` ahora se limita al job de CodeQL. |
 </details>
 
 ## 🚀 Instalación & Ejecución
@@ -1142,7 +1132,7 @@ ant run
 | `ant clean` | Elimina `build/` y `dist/` |
 | `ant debug` | Lanza bajo el transporte del depurador de NetBeans |
 | `ant javadoc` | Genera documentación de API en `dist/javadoc` |
-| `ant test` | Declarado por `build-impl.xml`, actualmente un no-op porque `test/` no existe |
+| `ant test` | Compila las fuentes de la aplicacion y de prueba y ejecuta `ChessSystemTest` con aserciones habilitadas | `build.xml` |
 | `ant -p` | Lista cada target expuesto por el archivo de build importado |
 
 ### Configuración de Build
@@ -1154,7 +1144,7 @@ ant run
 | `javac.source` / `javac.target` | `21` / `21` | `nbproject/project.properties` |
 | `source.encoding` | `UTF-8` | `nbproject/project.properties` |
 | `src.dir` | `src` | `nbproject/project.properties` |
-| `test.src.dir` | `test` (directorio ausente) | `nbproject/project.properties` |
+| `test.src.dir` | `test` | `nbproject/project.properties` y `test/ChessSystemTest.java` |
 | `dist.jar` | `dist/chess_system.jar` | `nbproject/project.properties` |
 | `javac.classpath` | vacío | `nbproject/project.properties` |
 | `jar.compress` | `false` | `nbproject/project.properties` |
@@ -1171,13 +1161,13 @@ ant run
 <summary>▶️ <strong>Haga clic para expandir / contraer esta sección</strong></summary>
 
 > [!IMPORTANT]
-> **Actualmente no hay pruebas automatizadas en este repositorio.** `nbproject/project.properties` declara `test.src.dir=test` y `build-impl.xml` expone un target `test`, pero el directorio `test/` no existe y ningún framework de pruebas está en el classpath. Todo lo siguiente describe la suite **propuesta** y el procedimiento de aceptación **manual** que se usa hoy.
+> Existe una suite de aserciones sin dependencias en `test/ChessSystemTest.java`, con cuatro escenarios básicos: estado inicial, movimiento de peón y turno, rechazo de origen vacío y mate del pastor. La suite ampliada y la lista de aceptación manual que siguen continúan como cobertura propuesta. La suite no se ejecutó durante esta auditoría.
 
 ### Arquitectura de Pruebas
 
 ```mermaid
 flowchart TB
-    subgraph PROPOSED["🧪  SUITE PROPUESTA  (test/ — aún no creado)"]
+    subgraph PROPOSED["🧪  SUITE AMPLIADA PROPUESTA (existen 4 casos básicos)"]
         direction TB
         T1["BoardTest\n─────────────\nplacePiece en casilla ocupada\nremovePiece en casilla vacía\nlímites de positionExists"]
         T2["ChessPositionTest\n─────────────\na1 y h8 aceptados\ni9 y a0 rechazados\nida y vuelta de toPosition"]
@@ -1207,8 +1197,8 @@ flowchart TB
 
 | Ruta | Estado | Notas |
 |------|--------|-------|
-| `test/` | ❌ Ausente | Declarado como `test.src.dir` pero nunca creado |
-| `build/test/results` | ❌ Ausente | Contendría la salida XML de JUnit de `ant test` |
+| `test/` | Presente | `ChessSystemTest.java` contiene la suite actual de aserciones |
+| `build/test/results` | No lo genera el ejecutor actual | El objetivo Ant usa aserciones Java, sin informes XML de JUnit |
 | JUnit en el classpath | ❌ Ausente | `javac.classpath` está vacío |
 
 ### Ejecución de las Pruebas
@@ -1247,17 +1237,17 @@ ant test
 | 12 | Avanzar un peón dos casillas junto a un peón enemigo en la fila 5 | La casilla de captura en passant se resalta para el peón enemigo |
 | 13 | Saltarse la captura en passant durante una jugada | La casilla de captura ya no se resalta |
 | 14 | Empujar un peón a la fila 8, responder `Q` | Aparece el prompt `Entre com a promoção da peça (B/H/R/Q:`, luego una `Q` queda en la casilla |
-| 15 | Responder `X` en el prompt de promoción | El proceso termina con `InvalidParameterException` (defecto conocido) |
+| 15 | Escribir `X` en el prompt de promocion | Aparece un error y se repite el prompt |
 | 16 | Dar jaque | Se imprime `XEQUE!` encima del prompt |
 | 17 | Dar el mate del loco (`f2f3`, `e7e5`, `g2g4`, `d8h4`) | Se imprime `XEQUEMATE!` y `VENCEDOR: BLACK`, el programa termina |
 | 18 | Capturar varias piezas | `Peças capturadas:` las lista divididas en `BRANCAS:` y `PRETAS:` |
-| 19 | Intentar mover el rey en diagonal hacia abajo a la izquierda | La casilla no se resalta (defecto conocido) |
+| 19 | Probar el movimiento diagonal inferior izquierdo del rey | Se resalta la casilla legal |
 
 ---
 
 </details>
 
-## 📊 Métricas & Monitoreo
+## 📊 Métricas & Monitorización
 
 <details>
 <summary>▶️ <strong>Haga clic para expandir / contraer esta sección</strong></summary>
@@ -1273,9 +1263,9 @@ ant test
 | Clases de pieza concretas | 6 |
 | Enums | 1 (`Color`) |
 | Clases de excepción personalizadas | 2 (`BoardException`, `ChessException`) |
-| Clases de prueba | 0 |
+| Clases de prueba | 1 |
 | Dependencias externas | 0 |
-| Clase más grande | `ChessMatch.java`, 354 líneas |
+| Clase más grande | `ChessMatch.java`, 398 líneas |
 | Clase más pequeña | `Color.java`, 8 líneas |
 | Métodos públicos en `ChessMatch` | 10 |
 | Métodos privados en `ChessMatch` | 11 |
@@ -1325,42 +1315,28 @@ unzip -p dist/chess_system.jar META-INF/MANIFEST.MF
 | `performChessMove` devuelve no nulo | Ocurrió una captura | La pieza se anexa a la lista mostrada |
 | `performChessMove` devuelve `null` | Jugada silenciosa | Sin captura en esta media jugada |
 | Código de salida de la JVM `0` | `main` retorna tras el jaque mate | Terminación normal |
-| Código de salida de la JVM `1` | `IllegalStateException` o `InvalidParameterException` no capturada | Terminación anormal, vea Limitaciones Conocidas |
+| Codigo de salida de la JVM `1` | `IllegalStateException` no capturada u otro fallo runtime por una invariante interna corrupta | Terminacion anormal, vea Limitaciones Conocidas |
 
 ---
 
 </details>
 
 ## ⚠️ Limitaciones Conocidas
-
 <details>
-<summary>▶️ <strong>Haga clic para expandir / contraer esta sección</strong></summary>
+<summary>Haga clic para expandir / contraer esta seccion</summary>
+Este motor educativo de ajedrez para dos jugadores implementa la validación de movimientos legales, jaque mate, enroque, en passant y promoción. Estas limitaciones de alcance y API permanecen tras esta auditoría.
 
-> [!IMPORTANT]
-> Este proyecto es una implementación educativa construida para practicar diseño orientado a objetos en Java: herencia, abstracción, polimorfismo, encapsulamiento y empaquetado en capas. Juega una partida legal de ajedrez en la gran mayoría de las posiciones, pero no es un motor de competición y los defectos siguientes son reales y reproducibles.
+| Hallazgo | Severidad | Estado |
+|---|---|---|
+| No se detectan ahogado, triple repetición, regla de los cincuenta movimientos ni tablas por material insuficiente. | Media | Backlog |
+| `getPieces()`, `getPromoted()` y `getEnPassantVulnerable()` exponen objetos `ChessPiece` mutables y activos. Los consumidores pueden cambiar contadores de movimiento fuera de `ChessMatch`, lo que afecta al enroque y al estado de la partida. | Media | Backlog |
+| La suite automatizada actual tiene cuatro escenarios y no cubre regresiones de enroque, en passant, promoción ni límites | Media | Backlog |
+| Las acciones de CI usan etiquetas mutables de version principal, como `@v4` y `@v3`. | Media | Fijar cada accion a un SHA completo de commit y automatizar actualizaciones. |
+| El tablero y la interfaz están fijados a una partida de ajedrez 8x8; no hay persistencia, opción de deshacer ni oponente informático. | Baja | Alcance intencional |
+| Los mensajes en portugués y las secuencias ANSI están fijados en la interfaz de terminal. | Baja | Alcance intencional |
 
-| Categoría | Problema | Estado |
-|-----------|----------|--------|
-| 👑 **Movimiento del rey** | `King.possibleMoves` sondea el desplazamiento `(+1, +1)` dos veces y nunca sondea `(+1, −1)`, así que el rey no puede moverse a su vecino diagonal inferior izquierdo | ⚠️ Abierto — cambie la octava sonda a `position.getRow() + 1, position.getColumn() - 1` |
-| 🏰 **Legalidad del enroque** | Se permite al rey enrocar a través de una casilla atacada por el oponente, lo cual las reglas oficiales prohíben | ⚠️ Abierto — simular la casilla de tránsito con `makeMove` y `testCheck` |
-| 🤝 **Ahogado** | Solo el jaque mate termina la partida, así que a un jugador ahogado se le pide para siempre una jugada que no puede hacerse | ⚠️ Abierto — agregar `testStaleMate` y una rama de empate en el bucle principal |
-| 📜 **Reglas de empate** | La repetición triple, la regla de las 50 jugadas y el material insuficiente no están implementados | ⚠️ Abierto |
-| 👑 **Prompt de promoción** | `performChessMove` promueve a Dama automáticamente, y luego `Program` vuelve a preguntar, así que el peón se reemplaza dos veces para una sola promoción | ➕ Intencional como predeterminado, pero el doble reemplazo es innecesario |
-| 💥 **Entrada de promoción** | Una letra inesperada lanza `InvalidParameterException`, que `Program` no captura, terminando el proceso | ⚠️ Abierto — volver a preguntar en un bucle |
-| 💥 **Rey ausente** | `King(Color)` lanza una `IllegalStateException` no capturada si un rey llega a faltar en `piecesOnTheBoard` | ⚠️ Abierto — imposible en juego normal, pero sin protección |
-| 🔁 **Validación redundante** | `validateTargetPosition` contiene el mismo `if` anidado dentro de sí mismo, evaluando `possibleMove(target)` dos veces | ⚠️ Abierto — limpieza trivial |
-| 🧪 **Sin pruebas automatizadas** | La raíz de fuentes `test/` declarada en `project.properties` no existe | ⚠️ Abierto — la suite propuesta se describe en la sección de Pruebas |
-| 🌍 **Portugués fijo en el código** | Cada prompt, banner y mensaje de excepción es un literal en portugués dentro de los archivos fuente | ➕ Intencional para la audiencia original, pero bloquea la localización |
-| 🖥️ **Suposición de ANSI** | `clearScreen` y las constantes de color imprimen secuencias de escape crudas en terminales que no soportan ANSI, como el `cmd.exe` heredado | ➕ Intencional — la contrapartida de una UI sin dependencias |
-| ♻️ **Sin deshacer para el jugador** | `undoMove` existe pero es `private` y se usa solo para simulación, no hay comando de retroceso | ➕ Intencional — la API pública expone deliberadamente solo jugadas confirmadas |
-| 💾 **Sin persistencia** | Una partida no puede guardarse, cargarse, exportarse a PGN ni reproducirse | ➕ Intencional — el alcance es el motor de reglas, no el almacenamiento |
-| 🤖 **Sin IA oponente** | Ambos bandos son humanos, no hay motor contra el cual jugar | ➕ Intencional — hot-seat por diseño |
-
-> [!TIP]
-> La corrección de mayor valor es la **sonda diagonal inferior izquierda faltante del rey**. Es un cambio de una línea en `King.possibleMoves`, afecta silenciosamente cada partida jugada hasta ahora, y es el único defecto de esta lista que hace que el motor rechace una jugada que las reglas del ajedrez permiten explícitamente.
-
+Esta auditoría corrigió la diagonal ausente del rey, el enroque por casillas atacadas, la captura del rey, la restauración y vigencia del en passant, el recálculo del estado tras la promoción, la repetición ante entradas inválidas y las invariantes de límites y colocación del tablero.
 </details>
-
 ---
 
 <div align="center">

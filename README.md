@@ -39,7 +39,7 @@
 
 ![Classes](https://img.shields.io/badge/Java%20Classes-17-ED8B00?style=flat-square)
 ![Packages](https://img.shields.io/badge/Packages-4-10B981?style=flat-square)
-![Lines](https://img.shields.io/badge/Lines%20of%20Java-1284-FF6B35?style=flat-square)
+![Lines](https://img.shields.io/badge/Lines%20of%20Java-1363-FF6B35?style=flat-square)
 ![Pieces](https://img.shields.io/badge/Piece%20Types-6-8B5CF6?style=flat-square)
 ![Special Moves](https://img.shields.io/badge/Special%20Moves-3-FCC624?style=flat-square)
 ![Board](https://img.shields.io/badge/Board-8%C3%978-005CA5?style=flat-square)
@@ -118,7 +118,7 @@
 
 The codebase is deliberately split into **two stacked layers**. The `boardgame` package knows nothing about chess: it models an `N × M` matrix of abstract `Piece` objects, the concept of a `Position`, and the invariants of placing and removing pieces. The `chess` package sits on top and adds everything chess-specific, that is turn alternation, colors, algebraic notation, check, checkmate, castling, en passant and promotion. This separation means the lower layer could host checkers or another grid game without a single change.
 
-Rule enforcement is centralized in `ChessMatch`, a 354-line orchestrator that owns the board, the turn counter, the current player, the check and checkmate flags, and two live inventories of pieces. Its most characteristic technique is **speculative execution**: a move is physically applied with `makeMove`, the resulting position is tested for self-check, and `undoMove` rolls the board back atom by atom when the move is illegal. The same trick powers checkmate detection, which brute-forces every legal move of the threatened side looking for one escape.
+Rule enforcement is centralized in `ChessMatch`, the match coordinator that owns the board, the turn counter, the current player, the check and checkmate flags, and two live inventories of pieces. Its most characteristic technique is **speculative execution**: a move is physically applied with `makeMove`, the resulting position is tested for self-check, and `undoMove` rolls the board back atom by atom when the move is illegal. The same trick powers checkmate detection, which brute-forces every legal move of the threatened side looking for one escape.
 
 ### 🎯 System Objectives
 
@@ -271,8 +271,8 @@ flowchart LR
 <td>Piece inventories, plus <code>filter</code> and <code>Collectors.toList()</code> in <code>testCheck</code>, <code>King()</code> and <code>printCapturedPieces</code></td>
 </tr>
 <tr>
-<td><code>java.security.InvalidParameterException</code></td>
-<td>JDK</td>
+<td><code>chess.ChessException</code></td>
+<td>Project source</td>
 <td>Thrown by <code>replacePromotedPiece</code> on an unknown promotion letter</td>
 </tr>
 <tr>
@@ -396,7 +396,7 @@ chess_system_java/
 ```
 
 > [!NOTE]
-> `nbproject/project.properties` declares `test.src.dir=test`, but no `test/` directory exists in the repository. There is currently no automated test source set.
+> `nbproject/project.properties` declares `test.src.dir=test`, and `test/ChessSystemTest.java` provides a dependency-free assertion source set.
 
 ---
 
@@ -423,7 +423,7 @@ The 59-line `main` method that drives the whole session. It creates one `ChessMa
 | 8 | `captured.add(capturedPiece)` | Grows the trophy list when a capture happened |
 | 9 | `chessMatch.getPromoted()` | When non-null, prompts `B/H/R/Q` and calls `replacePromotedPiece` |
 
-Two catch blocks keep the loop alive: `ChessException` for rule violations and `InputMismatchException` for malformed coordinates. Both print the message and consume one line so the next iteration starts clean.
+Two catch blocks keep the loop alive: `ChessException` for rule violations and `InputMismatchException` for malformed coordinates. Both print the error; input is already consumed by `nextLine()`, so the next iteration begins at the next prompt.
 
 ---
 
@@ -496,7 +496,7 @@ The constructor deliberately sets `position = null`, so a piece exists before it
 
 ### 🏛️ ChessMatch — Rule Orchestrator
 
-The heart of the project, 354 lines. It owns the `Board`, the turn counter, the current player, both status flags and two piece inventories.
+The heart of the project, 398 lines. It owns the `Board`, the turn counter, the current player, both status flags and two piece inventories.
 
 | Field | Type | Meaning |
 |-------|------|---------|
@@ -619,12 +619,12 @@ Each probe passes through the private `canMove(Position)` helper, which accepts 
 
 ### 👑 King — Castling Host
 
-`King` is the only piece constructed with a back-reference to the match: `King(Board, Color, ChessMatch)`. It needs that reference so it can ask `chessMatch.getCheck()` before offering a castling move.
+`King` is the only piece constructed with a back-reference to the match: `King(Board, Color, ChessMatch)`. It uses that reference to check the king's origin, transit squares, and destination through `isKingSquareSafe`.
 
 | Concern | Implementation |
 |---------|----------------|
 | Adjacent squares | Eight `setValues` probes filtered by `canMove` |
-| Castling precondition | `getMoveCount() == 0 && !chessMatch.getCheck()` |
+| Castling safety | Origin, both transit squares, and destination are checked for attack with `isKingSquareSafe` |
 | King-side rook probe | `new Position(row, column + 3)` tested by `testRookCastling` |
 | King-side empty test | Both squares at `column + 1` and `column + 2` must be `null` |
 | King-side result | Marks `mat[row][column + 2]` |
@@ -636,7 +636,7 @@ Each probe passes through the private `canMove(Position)` helper, which accepts 
 The rook relocation itself lives in `ChessMatch.makeMove`, which detects a two-square king displacement and moves the corresponding rook, and in `ChessMatch.undoMove`, which reverses it.
 
 > [!WARNING]
-> The eight adjacency probes contain a duplicate: the offset `(+1, +1)` is tested twice and `(+1, −1)` is never tested. The king therefore cannot move to its lower-left diagonal neighbour. See [Known Limitations](#-known-limitations).
+> The king generates all eight adjacent moves. Its attack map excludes castling, and castling checks the origin, transit squares, and destination.
 
 ---
 
@@ -647,7 +647,7 @@ Like the king, `Pawn` receives the match reference: `Pawn(Board, Color, ChessMat
 | Move | White | Black | Condition |
 |------|-------|-------|-----------|
 | Single advance | row − 1 | row + 1 | Destination empty |
-| Double advance | row − 2 | row + 2 | Both squares empty and `getMoveCount() == 0` |
+| Double advance | row - 2 | row + 2 | Both squares empty and `getMoveCount() == 0` |
 | Diagonal capture left | row − 1, col − 1 | row + 1, col − 1 | `isThereOpponentPiece` |
 | Diagonal capture right | row − 1, col + 1 | row + 1, col + 1 | `isThereOpponentPiece` |
 | En passant left | from row 3 | from row 4 | Neighbour is the `enPassantVulnerable` pawn |
@@ -668,10 +668,10 @@ Two unchecked exception types form a two-level hierarchy, so a single `catch` ca
 | `BoardException` | `RuntimeException` | `Board` constructor, `piece`, `placePiece`, `removePiece`, `thereIsaPiece` | *"Posição não está no tabuleiro."* |
 | `ChessException` | `BoardException` | `ChessPosition` constructor, `validateSourcePosition`, `validateTargetPosition`, `performChessMove` | *"Você não pode se colocar em xeque."* |
 | `IllegalStateException` | `RuntimeException` | `King(Color)`, `replacePromotedPiece` | *"Não há peça para ser promovida."* |
-| `InvalidParameterException` | `IllegalArgumentException` | `replacePromotedPiece` on an unknown letter | *"Tipo de promoção inválido."* |
+| `ChessException` | `BoardException` | `replacePromotedPiece` on an unknown letter | *"Tipo de promoção inválido."* |
 | `InputMismatchException` | `NoSuchElementException` | `UI.readChessPosition` | *"Erro lendo a posição de Xadrez…"* |
 
-`Program` catches only `ChessException` and `InputMismatchException`. The other three escape the loop and terminate the process.
+`Program` catches `ChessException` and `InputMismatchException`. An `IllegalStateException` can still escape if an internal match invariant is corrupted or the public API is called out of sequence.
 
 ---
 
@@ -713,16 +713,16 @@ Two unchecked exception types form a two-level hierarchy, so a single `catch` ca
 |---|------|-------------|
 | BR-16 | Castling requires an unmoved king | `getMoveCount() == 0` in `King.possibleMoves` |
 | BR-17 | Castling requires an unmoved rook of the same color | `testRookCastling` checks type, color and `moveCount` |
-| BR-18 | Castling is forbidden while the king is in check | `!chessMatch.getCheck()` guard |
+| BR-18 | Castling is forbidden if the king is in check or crosses an attacked square | `King.moves` checks origin, transit, and destination with `isKingSquareSafe` |
 | BR-19 | All squares between king and rook must be empty | Two squares king side, three squares queen side |
 | BR-20 | The rook jumps to the square the king crossed | `makeMove` relocates it when the king shifts by two columns |
-| BR-21 | A pawn may advance two squares only on its first move | `getMoveCount() == 0` plus both squares empty |
+| BR-21 | A pawn can advance two squares on its first move | `getMoveCount() == 0` and both squares are empty |
 | BR-22 | A double pawn advance makes that pawn en passant vulnerable | `enPassantVulnerable = movedPiece` when the row delta is 2 |
 | BR-23 | En passant vulnerability lasts exactly one ply | The field is reset to `null` on any other move |
 | BR-24 | An en passant capture removes the pawn beside the destination | `makeMove` removes at `target.row ± 1` |
 | BR-25 | A pawn reaching the far rank must be promoted | Rows 0 (white) and 7 (black) trigger promotion |
-| BR-26 | Promotion accepts only `B`, `H`, `R` or `Q` | `replacePromotedPiece` throws `InvalidParameterException` otherwise |
-| BR-27 | Promotion defaults to Queen before the player is asked | `promoted = replacePromotedPiece("Q")` inside `performChessMove` |
+| BR-26 | Promotion accepts only `B`, `H`, `R` or `Q` | `replacePromotedPiece` throws `ChessException` otherwise |
+| BR-27 | Promotion defaults to Queen before the player is asked | `promotePawn("Q")` in `performChessMove` |
 
 ---
 
@@ -743,7 +743,7 @@ Two unchecked exception types form a two-level hierarchy, so a single `catch` ca
 | **RF-06** | The system shall enforce rook, bishop and queen ray movement with blocking | 🔴 High | ✅ Implemented |
 | **RF-07** | The system shall enforce knight L movement ignoring intermediate pieces | 🔴 High | ✅ Implemented |
 | **RF-08** | The system shall enforce pawn direction, double step and diagonal capture | 🔴 High | ✅ Implemented |
-| **RF-09** | The system shall enforce king single-square movement | 🔴 High | ⚠️ Partial — the lower-left diagonal is missing |
+| **RF-09** | The system shall enforce king single-square movement | High | Implemented: all eight adjacent squares are generated |
 | **RF-10** | The system shall support king-side and queen-side castling | 🟡 Medium | ✅ Implemented |
 | **RF-11** | The system shall support the en passant capture | 🟡 Medium | ✅ Implemented |
 | **RF-12** | The system shall promote a pawn reaching the final rank | 🟡 Medium | ✅ Implemented |
@@ -781,7 +781,7 @@ Two unchecked exception types form a two-level hierarchy, so a single `catch` ca
 | **RNF-07** | 🔌 Portability | Terminal requirement | Any ANSI-capable terminal, degrades to raw escape text elsewhere |
 | **RNF-08** | 🧱 Maintainability | Coupling direction | `boardgame` must never import from `chess` |
 | **RNF-09** | 🧱 Maintainability | Adding a new piece type | One new class extending `ChessPiece`, no change to `Board` or `ChessMatch` |
-| **RNF-10** | 🧱 Maintainability | Largest class | `ChessMatch` at 354 lines, all other classes under 120 |
+| **RNF-10** | 🧱 Maintainability | Largest class | `ChessMatch` at 398 lines, all other classes under 120 |
 | **RNF-11** | 🧯 Reliability | Invalid input must never terminate the process | Both expected exception types are caught in the main loop |
 | **RNF-12** | 🧯 Reliability | A rejected move must leave the board byte-identical | Guaranteed by the `undoMove` inverse |
 | **RNF-13** | 🎨 Usability | Move entry length | Exactly two characters, for example `e2` |
@@ -887,7 +887,7 @@ The `initialSetup()` method fills matrix row 0 (rank 8) and row 1 (rank 7) with 
 | `Bishop` | `B` | Sliding, 4 diagonal rays | ✅ `B` |
 | `Queen` | `Q` | Sliding, 8 rays | ✅ `Q`, also the automatic default |
 | `King` | `K` | Stepping, 8 neighbours plus castling | ❌ a pawn may never become a king |
-| `Pawn` | `P` | Directional, double step, en passant | ❌ any other letter raises `InvalidParameterException` |
+| `Pawn` | `P` | Directional, double step, en passant | ❌ any other letter raises `ChessException` |
 
 ---
 
@@ -985,8 +985,7 @@ sequenceDiagram
 
     U->>M: possibleMoves(king square)
     M->>K: possibleMoves()
-    K->>K: getMoveCount() == 0 ?
-    K->>M: getCheck() — must be false
+    K->>M: isKingSquareSafe() checks origin, transit, destination
     K->>B: piece(row, col + 3) — testRookCastling
     B-->>K: Rook, same color, moveCount 0
     K->>B: piece(col + 1) and piece(col + 2) null ?
@@ -1043,26 +1042,17 @@ This is an offline, single-process console application with no network stack, no
 | 🚫 **Occupancy invariant** | `placePiece` throws when the target square is occupied | Two pieces can never share a square |
 | 🧾 **Typed error hierarchy** | `ChessException extends BoardException extends RuntimeException` | Callers can distinguish rule violations from structural violations |
 | 🌐 **No I/O surface** | No socket, no file, no reflection, no deserialization | Nothing to attack remotely and nothing to poison from disk |
-| 📦 **No third-party code** | `javac.classpath` is empty | Zero supply-chain exposure |
+| No runtime libraries | `javac.classpath` is empty; CI still runs external GitHub Actions that should be pinned to immutable SHAs |
 
 ### Known Security Limitations
+The application is a local console program with no network listener, persistence, database, or third-party runtime dependencies. No CRITICAL or HIGH security issue remains in the reviewed source and configuration.
 
-> [!WARNING]
-> The items below are real weaknesses in the current code. None of them is exploitable remotely, because the program has no remote surface at all, but each one is a correctness or robustness defect that would matter if this engine were embedded in a server.
-
-| Limitation | Risk | Mitigation path |
-|------------|------|-----------------|
-| 🕳️ **`Board.piece(Position)` skips bounds checking** | The overload indexes the matrix directly, so an out-of-range `Position` built internally would throw an unchecked `ArrayIndexOutOfBoundsException` | Route the overload through `positionExists` like the `(int, int)` variant does |
-| 💣 **Uncaught `IllegalStateException`** | `King(Color)` and `replacePromotedPiece` throw a type the main loop does not catch, terminating the JVM | Widen the `catch` in `Program` or convert these to `ChessException` |
-| 💣 **Uncaught `InvalidParameterException`** | An unexpected promotion letter crashes the process instead of re-prompting | Loop on the prompt until a valid letter is entered |
-| 🔁 **No input length check in `readChessPosition`** | `s.charAt(0)` on an empty line throws, and although it is wrapped, the surrounding catch relies on a broad `RuntimeException` | Validate the string length before parsing |
-| 🧬 **Mutable `Position` shared by reference** | `Board.placePiece` stores the caller's `Position` instance in `piece.position`, so an external `setValues` call could silently relocate a piece | Store a defensive copy inside `placePiece` |
-| 📤 **`getPieces()` exposes live piece references** | The UI receives the real `ChessPiece` objects, not copies, so any caller could mutate `moveCount` | Return an immutable view or a rendering DTO |
-| ♾️ **No stalemate detection** | A stalemated position makes `Program` loop forever asking for a move that cannot be made legally | Add a `testStaleMate` mirroring `testCheckMate` without the check precondition |
-| 🧮 **Castling ignores attacked transit squares** | The king may legally castle through a square that the opponent attacks, which is illegal chess | Simulate the intermediate square with `makeMove` and `testCheck` before offering castling |
-
----
-
+| Finding | Severity | Mitigation |
+|---|---|---|
+| Public getters expose live mutable `ChessPiece` references, allowing embedding callers to mutate move counters. | Medium | Return immutable piece snapshots or a read-only view in a future API revision. |
+| NetBeans private project metadata contained a developer path and open-file list. | Fixed | Removed the personal path and open-file entries from the tracked metadata. |
+| The CI workflow uses GitHub Actions by mutable major-version tags, so their code can change without a repository diff. | Medium | Pin each action to a full commit SHA and automate updates. |
+| CI token permissions were broader than the build job needed. | Fixed | `security-events: write` is now scoped to the CodeQL job. |
 </details>
 
 ## 🚀 Installation & Execution
@@ -1146,7 +1136,7 @@ ant run
 | `ant clean` | Delete `build/` and `dist/` |
 | `ant debug` | Launch under the NetBeans debugger transport |
 | `ant javadoc` | Generate API documentation into `dist/javadoc` |
-| `ant test` | Declared by `build-impl.xml`, currently a no-op because `test/` does not exist |
+| `ant test` | Compiles the application and test sources, then runs `ChessSystemTest` with assertions enabled | `build.xml` |
 | `ant -p` | List every target exposed by the imported build file |
 
 ### Build Configuration
@@ -1158,7 +1148,7 @@ ant run
 | `javac.source` / `javac.target` | `21` / `21` | `nbproject/project.properties` |
 | `source.encoding` | `UTF-8` | `nbproject/project.properties` |
 | `src.dir` | `src` | `nbproject/project.properties` |
-| `test.src.dir` | `test` (directory absent) | `nbproject/project.properties` |
+| `test.src.dir` | `test` | `nbproject/project.properties` and `test/ChessSystemTest.java` |
 | `dist.jar` | `dist/chess_system.jar` | `nbproject/project.properties` |
 | `javac.classpath` | empty | `nbproject/project.properties` |
 | `jar.compress` | `false` | `nbproject/project.properties` |
@@ -1175,13 +1165,13 @@ ant run
 <summary>▶️ <strong>Click to expand / collapse this section</strong></summary>
 
 > [!IMPORTANT]
-> **There are currently no automated tests in this repository.** `nbproject/project.properties` declares `test.src.dir=test` and `build-impl.xml` exposes a `test` target, but the `test/` directory does not exist and no test framework is on the classpath. Everything below describes the **proposed** suite and the **manual** acceptance procedure that is used today.
+> One dependency-free assertion suite exists in `test/ChessSystemTest.java` and covers four smoke scenarios: initial state, a pawn move and turn tracking, rejection of an empty source square, and Scholar's Mate. The expanded suite and manual acceptance checklist below remain proposed coverage. The suite was not run during this audit.
 
 ### Test Architecture
 
 ```mermaid
 flowchart TB
-    subgraph PROPOSED["🧪  PROPOSED SUITE  (test/ — not yet created)"]
+    subgraph PROPOSED["🧪  EXPANDED SUITE PROPOSED (4 smoke cases exist)"]
         direction TB
         T1["BoardTest\n─────────────\nplacePiece on occupied square\nremovePiece on empty square\npositionExists edges"]
         T2["ChessPositionTest\n─────────────\na1 and h8 accepted\ni9 and a0 rejected\ntoPosition round trip"]
@@ -1211,8 +1201,8 @@ flowchart TB
 
 | Path | Status | Notes |
 |------|--------|-------|
-| `test/` | ❌ Absent | Declared as `test.src.dir` but never created |
-| `build/test/results` | ❌ Absent | Would hold the JUnit XML output of `ant test` |
+| `test/` | Present | `ChessSystemTest.java` contains the current assertion smoke suite |
+| `build/test/results` | Not produced by the current runner | The Ant target uses plain Java assertions, not JUnit XML reports |
 | JUnit on the classpath | ❌ Absent | `javac.classpath` is empty |
 
 ### Running the Tests
@@ -1251,11 +1241,11 @@ ant test
 | 12 | Advance a pawn two squares beside an enemy pawn on rank 5 | The en passant capture square is highlighted for the enemy pawn |
 | 13 | Skip the en passant capture for one move | The capture square is no longer highlighted |
 | 14 | Push a pawn to rank 8, answer `Q` | Prompt `Entre com a promoção da peça (B/H/R/Q:` appears, then a `Q` stands on the square |
-| 15 | Answer `X` at the promotion prompt | The process terminates with `InvalidParameterException` (known defect) |
+| 15 | Enter `X` at the promotion prompt | An error is shown and the prompt is repeated |
 | 16 | Deliver a check | `XEQUE!` printed above the prompt |
 | 17 | Deliver Fool's mate (`f2f3`, `e7e5`, `g2g4`, `d8h4`) | `XEQUEMATE!` and `VENCEDOR: BLACK` printed, program exits |
 | 18 | Capture several pieces | `Peças capturadas:` lists them split into `BRANCAS:` and `PRETAS:` |
-| 19 | Try to move the king diagonally down-left | The square is not highlighted (known defect) |
+| 19 | Try the king's lower-left diagonal move | The legal square is highlighted |
 
 ---
 
@@ -1277,9 +1267,9 @@ ant test
 | Concrete piece classes | 6 |
 | Enums | 1 (`Color`) |
 | Custom exception classes | 2 (`BoardException`, `ChessException`) |
-| Test classes | 0 |
+| Test classes | 1 |
 | External dependencies | 0 |
-| Largest class | `ChessMatch.java`, 354 lines |
+| Largest class | `ChessMatch.java`, 398 lines |
 | Smallest class | `Color.java`, 8 lines |
 | Public methods on `ChessMatch` | 10 |
 | Private methods on `ChessMatch` | 11 |
@@ -1329,42 +1319,29 @@ unzip -p dist/chess_system.jar META-INF/MANIFEST.MF
 | `performChessMove` returns non-null | A capture occurred | The piece is appended to the displayed list |
 | `performChessMove` returns `null` | Quiet move | No capture on this ply |
 | JVM exit code `0` | `main` returns after checkmate | Normal termination |
-| JVM exit code `1` | Uncaught `IllegalStateException` or `InvalidParameterException` | Abnormal termination, see Known Limitations |
+| JVM exit code `1` | Uncaught `IllegalStateException` or another runtime failure caused by a corrupted internal invariant | Abnormal termination, see Known Limitations |
 
 ---
 
 </details>
 
 ## ⚠️ Known Limitations
-
 <details>
-<summary>▶️ <strong>Click to expand / collapse this section</strong></summary>
+<summary>Click to expand / collapse this section</summary>
+This educational hot-seat chess engine implements legal move checks, checkmate, castling, en passant, and promotion. The following scope and API limitations remain after this audit.
 
-> [!IMPORTANT]
-> This project is an educational implementation built to practise object-oriented design in Java: inheritance, abstraction, polymorphism, encapsulation and layered packaging. It plays a legal game of chess in the vast majority of positions, but it is not a competition engine and the defects below are real and reproducible.
+| Finding | Severity | Status |
+|---|---|---|
+| Stalemate, threefold repetition, the fifty-move rule, and insufficient-material draws are not detected. | Medium | Backlog |
+| `getPieces()`, `getPromoted()`, and `getEnPassantVulnerable()` expose live `ChessPiece` objects. Public callers can change move counters outside `ChessMatch`, which can affect castling and game state. | Medium | Backlog |
+| The current automated suite has four scenarios and no regression checks for castling, en passant, promotion, or bounds | Medium | Backlog |
+| CI actions are referenced by mutable major-version tags such as `@v4` and `@v3`. | Medium | Pin each action to a full commit SHA and automate updates. |
+| The board and UI are fixed to an 8x8 chess match; there is no persistence, player take-back, or computer opponent. | Low | Intentional scope |
+| Portuguese prompts and ANSI terminal escapes are fixed in the CLI. | Low | Intentional scope |
 
-| Category | Issue | Status |
-|----------|-------|--------|
-| 👑 **King movement** | `King.possibleMoves` probes the offset `(+1, +1)` twice and never probes `(+1, −1)`, so the king cannot step to its lower-left diagonal neighbour | ⚠️ Open — change the eighth probe to `position.getRow() + 1, position.getColumn() - 1` |
-| 🏰 **Castling legality** | The king is allowed to castle across a square attacked by the opponent, which the official rules forbid | ⚠️ Open — simulate the transit square with `makeMove` and `testCheck` |
-| 🤝 **Stalemate** | Only checkmate ends the match, so a stalemated player is asked forever for a move that cannot be made | ⚠️ Open — add `testStaleMate` and a draw branch in the main loop |
-| 📜 **Draw rules** | Threefold repetition, the fifty-move rule and insufficient material are not implemented | ⚠️ Open |
-| 👑 **Promotion prompt** | `performChessMove` promotes to Queen automatically, then `Program` asks again, so the pawn is replaced twice for a single promotion | ➕ Intentional as a default, but the double replacement is wasteful |
-| 💥 **Promotion input** | An unexpected letter raises `InvalidParameterException`, which `Program` does not catch, ending the process | ⚠️ Open — re-prompt in a loop |
-| 💥 **Missing king** | `King(Color)` throws an uncaught `IllegalStateException` if a king is ever absent from `piecesOnTheBoard` | ⚠️ Open — impossible in normal play, but unguarded |
-| 🔁 **Redundant validation** | `validateTargetPosition` contains the same `if` nested inside itself, evaluating `possibleMove(target)` twice | ⚠️ Open — trivial cleanup |
-| 🧪 **No automated tests** | The `test/` source root declared in `project.properties` does not exist | ⚠️ Open — the proposed suite is described in the Tests section |
-| 🌍 **Hardcoded Portuguese** | Every prompt, banner and exception message is a Portuguese literal inside the source files | ➕ Intentional for the original audience, but blocks localization |
-| 🖥️ **ANSI assumption** | `clearScreen` and the color constants print raw escape sequences on terminals that do not support ANSI, such as legacy `cmd.exe` | ➕ Intentional — the trade-off for a dependency-free UI |
-| ♻️ **No undo for the player** | `undoMove` exists but is `private` and used only for simulation, there is no take-back command | ➕ Intentional — the public API deliberately exposes only committed moves |
-| 💾 **No persistence** | A match cannot be saved, loaded, exported to PGN or replayed | ➕ Intentional — the scope is the rule engine, not storage |
-| 🤖 **No opponent AI** | Both sides are human, there is no engine to play against | ➕ Intentional — hot-seat by design |
 
-> [!TIP]
-> The single highest-value fix is the **king's missing lower-left diagonal probe**. It is a one-line change in `King.possibleMoves`, it silently affects every game played so far, and it is the only defect in this list that makes the engine reject a move that the rules of chess explicitly allow.
-
+This audit fixed the missing king diagonal, castling through attacked squares, king capture, en-passant rollback/state timing, promotion status recalculation, input retry behavior, and board bounds/placement invariants.
 </details>
-
 ---
 
 <div align="center">
