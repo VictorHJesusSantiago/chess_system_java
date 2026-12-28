@@ -9,7 +9,6 @@ import chess.pieces.Knight;
 import chess.pieces.Pawn;
 import chess.pieces.Queen;
 import chess.pieces.Rook;
-import java.security.InvalidParameterException;
 import java.util.ArrayList;
 import java.util.List;
 import java.util.stream.Collectors;
@@ -79,6 +78,9 @@ public class ChessMatch {
     }
     
     public ChessPiece performChessMove(ChessPosition sourcePosition, ChessPosition targetPosition){
+        if (checkMate) {
+            throw new ChessException("A partida já terminou.");
+        }
         Position source = sourcePosition.toPosition();
         Position target = targetPosition.toPosition();
         validateSourcePosition(source);
@@ -91,12 +93,19 @@ public class ChessMatch {
         }
         
         ChessPiece movedPiece = (ChessPiece)board.piece(target);
+
+        if (movedPiece instanceof Pawn
+                && Math.abs(target.getRow() - source.getRow()) == 2) {
+            enPassantVulnerable = movedPiece;
+        } else {
+            enPassantVulnerable = null;
+        }
         
         promoted = null;
         if((movedPiece instanceof Pawn)){
             if(movedPiece.getColor() == Color.WHITE && target.getRow() == 0 || (movedPiece.getColor() == Color.BLACK && target.getRow() == 7)){
                 promoted = (ChessPiece)board.piece(target);
-                promoted = replacePromotedPiece("Q");
+                promoted = promotePawn("Q");
             }
         }
         
@@ -109,13 +118,6 @@ public class ChessMatch {
             nextTurn();
         }
         
-        if(movedPiece instanceof Pawn && (target.getRow() == source.getRow() - 2 || target.getRow() == source.getRow()+2)){
-            enPassantVulnerable = movedPiece;
-        }
-        else{
-            enPassantVulnerable = null;
-        }
-        
         return (ChessPiece) capturedPiece;
     }
     
@@ -123,18 +125,38 @@ public class ChessMatch {
         if(promoted == null){
             throw new IllegalStateException ("Não há peça para ser promovida.");
         }
-        if(!type.equals("B") && !type.equals("H") && !type.equals("R") && !type.equals("Q")){
-            throw new InvalidParameterException("Tipo de promoção inválido.");
+        boolean wasCheckMate = checkMate;
+        Color movingPlayer = promoted.getColor();
+        ChessPiece replacement = promotePawn(type);
+        promoted = replacement;
+
+        currentPlayer = movingPlayer;
+        checkMate = false;
+        check = testCheck(opponent(movingPlayer));
+        if (testCheckMate(opponent(movingPlayer))) {
+            if (!wasCheckMate) {
+                turn--;
+            }
+            checkMate = true;
+        } else {
+            if (wasCheckMate) {
+                turn++;
+            }
+            currentPlayer = opponent(movingPlayer);
         }
-        
+        return replacement;
+    }
+
+    private ChessPiece promotePawn(String type) {
+        if (!"B".equals(type) && !"H".equals(type) && !"R".equals(type) && !"Q".equals(type)) {
+            throw new ChessException("Tipo de promoção inválido.");
+        }
         Position pos = promoted.getChessPosition().toPosition();
-        Piece p = board.removePiece(pos);
-        piecesOnTheBoard.remove(p);
-        
+        Piece pawn = board.removePiece(pos);
+        piecesOnTheBoard.remove(pawn);
         ChessPiece newPiece = newPiece(type, promoted.getColor());
         board.placePiece(newPiece, pos);
         piecesOnTheBoard.add(newPiece);
-        
         return newPiece;
     }
     
@@ -219,7 +241,10 @@ public class ChessMatch {
        }
        
        if(p instanceof Pawn){
-           if(source.getColumn() != target.getColumn() && capturedPiece == enPassantVulnerable){
+           boolean enPassantCapture = capturedPiece == enPassantVulnerable
+                   && ((p.getColor() == Color.WHITE && source.getRow() == 3 && target.getRow() == 2)
+                   || (p.getColor() == Color.BLACK && source.getRow() == 4 && target.getRow() == 5));
+           if(source.getColumn() != target.getColumn() && enPassantCapture){
                ChessPiece pawn = (ChessPiece)board.removePiece(target);
                Position pawnPosition;
                if(p.getColor() == Color.WHITE){
@@ -248,9 +273,10 @@ public class ChessMatch {
     
     private void validateTargetPosition(Position source, Position target){
         if(!board.piece(source).possibleMove(target)){
-            if(!board.piece(source).possibleMove(target)){
-                throw new ChessException("A peça escolhida não pode ser movida para a posição de destino.");
-            }
+            throw new ChessException("A peça escolhida não pode ser movida para a posição de destino.");
+        }
+        if (board.piece(target) instanceof King) {
+            throw new ChessException("O rei não pode ser capturado; a partida termina em xeque-mate.");
         }
     }
     
@@ -277,12 +303,27 @@ public class ChessMatch {
         Position kingPosition = King(color).getChessPosition().toPosition();
         List<Piece> opponentPieces = piecesOnTheBoard.stream().filter(x -> ((ChessPiece)x).getColor() == opponent(color)).collect(Collectors.toList());
         for(Piece p : opponentPieces){
-            boolean[][] mat = p.possibleMoves();
+            boolean[][] mat = p instanceof King king ? king.possibleAttacks() : p.possibleMoves();
             if(mat[kingPosition.getRow()][kingPosition.getColumn()]){
                 return true;
             }
         }
         return false;
+    }
+
+    /** Temporarily places a king on a transit square to check whether that square is attacked. */
+    public boolean isKingSquareSafe(ChessPiece king, Position square) {
+        Position original = king.getChessPosition().toPosition();
+        ChessPiece removed = (ChessPiece) board.removePiece(original);
+        try {
+            board.placePiece(removed, square);
+            return !testCheck(king.getColor());
+        } finally {
+            if (board.piece(square) == removed) {
+                board.removePiece(square);
+            }
+            board.placePiece(removed, original);
+        }
     }
     
     private boolean testCheckMate(Color color){
@@ -297,6 +338,9 @@ public class ChessMatch {
                     if(mat[i][j]){
                         Position source = ((ChessPiece)p).getChessPosition().toPosition();
                         Position target = new Position(i, j);
+                        if (board.piece(target) instanceof King) {
+                            continue;
+                        }
                         Piece capturedPiece = makeMove(source, target);
                         boolean testCheck = testCheck(color);
                         undoMove(source, target, capturedPiece);

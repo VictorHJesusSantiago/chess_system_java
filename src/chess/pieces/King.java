@@ -33,6 +33,15 @@ public class King extends ChessPiece{
     
     @Override
     public boolean[][] possibleMoves() {
+        return moves(true);
+    }
+
+    /** Attack squares exclude castling, which is a move and never an attack. */
+    public boolean[][] possibleAttacks() {
+        return moves(false);
+    }
+
+    private boolean[][] moves(boolean includeCastling) {
         boolean[][] mat = new boolean[getBoard().getRows()][getBoard().getColumns()]; 
         Position p = new Position(0,0);
         
@@ -71,18 +80,20 @@ public class King extends ChessPiece{
             mat[p.getRow()][p.getColumn()] = true;
         }
         
-        p.setValues(position.getRow() +1 , position.getColumn() + 1);
+        p.setValues(position.getRow() + 1, position.getColumn() - 1);
         if(getBoard().positionExists(p) && canMove(p)){
             mat[p.getRow()][p.getColumn()] = true;
         }
         
-        
-        if (getMoveCount() == 0 && !chessMatch.getCheck()){
+        if (includeCastling && getMoveCount() == 0
+                && chessMatch.isKingSquareSafe(this, position)) {
             Position posT1 = new Position(position.getRow(), position.getColumn()+3);
             if(testRookCastling(posT1)){
                 Position p1 = new Position(position.getRow(), position.getColumn() + 1);
                 Position p2 = new Position(position.getRow(), position.getColumn() + 2);
-                if(getBoard().piece(p1) == null && getBoard().piece(p2) == null){
+                if(getBoard().piece(p1) == null && getBoard().piece(p2) == null
+                        && chessMatch.isKingSquareSafe(this, p1)
+                        && chessMatch.isKingSquareSafe(this, p2)){
                     mat[position.getRow()][position.getColumn() + 2] = true;
                 }
             }
@@ -92,7 +103,9 @@ public class King extends ChessPiece{
                 Position p1 = new Position(position.getRow(), position.getColumn() - 1);
                 Position p2 = new Position(position.getRow(), position.getColumn() - 2);
                 Position p3 = new Position(position.getRow(), position.getColumn() - 3);
-                if(getBoard().piece(p1) == null && getBoard().piece(p2) == null && getBoard().piece(p3) == null){
+                if(getBoard().piece(p1) == null && getBoard().piece(p2) == null && getBoard().piece(p3) == null
+                        && chessMatch.isKingSquareSafe(this, p1)
+                        && chessMatch.isKingSquareSafe(this, p2)){
                     mat[position.getRow()][position.getColumn() - 2] = true;
                 }
             }

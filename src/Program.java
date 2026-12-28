@@ -6,6 +6,7 @@ import chess.ChessPosition;
 import java.util.ArrayList;
 import java.util.InputMismatchException;
 import java.util.List;
+import java.util.Locale;
 import java.util.Scanner;
 
 public class Program {
@@ -38,18 +39,23 @@ public class Program {
                 }
                 
                 if(chessMatch.getPromoted() != null){
-                    System.out.print("Entre com a promoção da peça (B/H/R/Q: ");
-                    String type =sc.nextLine();
-                    chessMatch.replacePromotedPiece(type);
+                    while (true) {
+                        System.out.print("Entre com a promoção da peça (B/H/R/Q): ");
+                        String type = sc.nextLine().trim().toUpperCase(Locale.ROOT);
+                        try {
+                            chessMatch.replacePromotedPiece(type);
+                            break;
+                        } catch (ChessException e) {
+                            System.out.println(e.getMessage());
+                        }
+                    }
                 }
             } 
             catch (ChessException e) {
                 System.out.println(e.getMessage());
-                sc.nextLine();
             }
             catch (InputMismatchException e) {
                 System.out.println(e.getMessage());
-                sc.nextLine();
             }
         }
         UI.clearScreen();

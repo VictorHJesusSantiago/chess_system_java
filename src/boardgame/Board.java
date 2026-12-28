@@ -31,15 +31,24 @@ public class Board {
     }
 
     public Piece piece(Position position) {
+        if (!positionExists(position)) {
+            throw new BoardException("Posição não está no tabuleiro.");
+        }
         return pieces[position.getRow()][position.getColumn()];
     }
 
     public void placePiece(Piece piece, Position position) {
+        if (piece == null) {
+            throw new BoardException("Não é possível colocar uma peça nula no tabuleiro.");
+        }
         if (thereIsaPiece(position)) {
             throw new BoardException("Já existe uma peça na posição " + position);
         }
+        if (piece.position != null) {
+            throw new BoardException("A peça já está posicionada no tabuleiro.");
+        }
         pieces[position.getRow()][position.getColumn()] = piece;
-        piece.position = position;
+        piece.position = new Position(position.getRow(), position.getColumn());
     }
 
     public Piece removePiece(Position position) {
@@ -60,7 +69,7 @@ public class Board {
     }
 
     public boolean positionExists(Position position) {
-        return positionExists(position.getRow(), position.getColumn());
+        return position != null && positionExists(position.getRow(), position.getColumn());
     }
 
     public boolean thereIsaPiece(Position position) {
